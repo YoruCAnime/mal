@@ -1,5 +1,11 @@
-MAL DMs  (mal-dms.user.js, v1.3.5, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.6, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.6
+  - Search in a chat (Ctrl+F): in a short chat the first letter you typed (or a word you pasted) marked nothing until
+    the next key. It marks at once now.
+  - New companion: DMs Hub puts your live (⚡) chats of AniList DMs and MAL DMs in one place, on both sites
+    (https://raw.githubusercontent.com/YoruCAnime/mal/main/dms-hub/dms-hub.user.js). Keep MAL DMs on with it.
 
 NEW IN 1.3.5
   - Edit and Delete under your own live (⚡) messages (point at the message), as in AniList DMs. They change for both

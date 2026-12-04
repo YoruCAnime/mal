@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.5
+// @version      1.3.6
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -67,7 +67,7 @@
   }
   if (!ON_MAL) return;
   if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.5';                           // the same as @version above
+  const VERSION = '1.3.6';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -1650,6 +1650,7 @@
         if (ui.find) findMark();
         watch(msgsBox);
       }
+      if (ui.find) findMark();                         // 1.3.6: a search that shows the same messages still marks its hits
       if (ui.emoji && picker) fitPicker();            // the box below may have grown (stickers in the preview)
       list.slice().reverse().forEach(it => { if (it.m) loadBody(it.m); });
       updateJump(); tick(); return;
