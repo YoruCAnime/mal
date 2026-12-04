@@ -1,5 +1,10 @@
-MAL GIF & Picture Picker  (mal-gif-picker.user.js, v1.1.0, 2026-12-04)
+MAL GIF & Picture Picker  (mal-gif-picker.user.js, v1.1.1, 2026-12-04)
 ======================================================================
+
+NEW IN 1.1.1
+  - In MAL DMs: an upload (or a GIF) always goes into the chat's text box, even when the chat was redrawn while the
+    picker was open. Before, you got "The text box was gone, so the code is copied". When the picker closes, the
+    cursor is back in the text box, so you can type straight away.
 
 NEW IN 1.1.0
   - Its GIF button is also in MAL DMs' chat toolbar (MAL DMs 1.3.0), like the AniList GIF Picker in AniList DMs.

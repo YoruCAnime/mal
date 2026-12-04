@@ -2,7 +2,7 @@
 // @name         MAL GIF & Picture Picker
 // @namespace    yoruc.mal.gifpicker
 // @author       YoruC
-// @version      1.1.0
+// @version      1.1.1
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-gif-picker.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-gif-picker.user.js
 // @description  A GIF button in every MyAnimeList editor (forum posts, messages, comment replies, clubs, blog): search Tenor GIFs, SFW booru pictures (Safebooru, Konachan.net) and YouTube videos, or upload your own to your GitHub repo, and tap one to add its code. A strip under the box shows the pictures in your text before you post.
@@ -779,8 +779,16 @@
   }
 
   // ---------- writing into MAL's box ----------
+  // the box to write into: the one the picker was opened from, or MAL DMs' chat box as it is now (it may have been
+  // drawn again meanwhile, an upload takes a while)
+  function boxOf(ta) {
+    if (ta && ta.isConnected) return ta;
+    if (ta && ta.classList && ta.classList.contains('mdm-text')) return document.querySelector('#mdm textarea.mdm-text');
+    return null;
+  }
   function insertText(ta, text) {
-    if (!ta || !ta.isConnected) return false;
+    ta = boxOf(ta);
+    if (!ta) return false;
     const v = ta.value;
     let s = ta.selectionStart, e = ta.selectionEnd;
     // never clicked into: add at the end, not at the start
@@ -1306,7 +1314,7 @@
       recent = recent.slice(0, 36);
       store.set('recent', recent);
       const code = aniCode(items, S);
-      const ta = st.ta && st.ta.isConnected ? st.ta : lastTa && lastTa.isConnected ? lastTa : null;
+      const ta = boxOf(st.ta) || (lastTa && lastTa.isConnected ? lastTa : null);
       const fresh = items.length - (reused || 0);
       const what = (!reused ? (items.length > 1 ? items.length + ' uploaded' : 'Uploaded')
         : !fresh ? (reused > 1 ? reused + ' were already in your repo: reused them' : 'Already in your repo: reused it')
@@ -1434,7 +1442,9 @@
     document.removeEventListener('keydown', P.onKey, true);
     P.ov.remove();
     document.documentElement.style.overflow = P.oldOverflow;
+    const back = P.st.ta && P.st.ta.classList && P.st.ta.classList.contains('mdm-text') ? boxOf(P.st.ta) : null;
     P = null;
+    if (back) back.focus({ preventScroll: true });     // MAL DMs: straight back to typing
   }
 
   // ---------- the GIF button in every MAL comment toolbar ----------

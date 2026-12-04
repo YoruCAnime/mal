@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.3
+// @version      1.3.4
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -67,7 +67,7 @@
   }
   if (!ON_MAL) return;
   if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.3';                           // the same as @version above
+  const VERSION = '1.3.4';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -483,7 +483,7 @@
     } else {
       const box = panel.querySelector('.mdm-text');
       delete pending[k]; store.set('pending', pending);
-      if (ui.friend && lower(ui.friend) === k && box) { box.value = box.value.trim() ? text + '\n\n' + box.value : text; drafts[k] = box.value; }
+      if (ui.friend && lower(ui.friend) === k && box) { box.value = box.value.trim() ? text + '\n\n' + box.value : text; drafts[k] = box.value; grow(box); preview(); }
       else drafts[k] = drafts[k] ? text + '\n\n' + drafts[k] : text;
       store.set('drafts', drafts);
       ui.err = (err ? err.message : 'MAL did not confirm the message.') + ' Your text is back in the box.';
@@ -1613,6 +1613,7 @@
     lastChatHtml = shell;
     tpl.content.querySelector('.mdm-msgs').replaceChildren(...boxes);
     panel.replaceChildren(tpl.content); panel.dataset.f = k; sizeKeep();
+    if (had && keep) { const nt = panel.querySelector('.mdm-text'); if (nt && nt !== keep) nt.replaceWith(keep); }   // 1.3.4: the SAME text box (the GIF Picker holds it while you upload)
     const tbox = panel.querySelector('.mdm-text'); tbox.value = val; grow(tbox); preview();
     if (sel) tbox.setSelectionRange(sel[0], sel[1]);
     if (ui.emoji) { if (!picker) picker = buildPicker(); panel.querySelector('.mdm-compose').appendChild(picker); fitPicker(); }
@@ -1666,6 +1667,7 @@
     const text = tb.value.trim(); if (!text) return;
     stuck = true;                                     // your own message: show the newest
     tb.value = ''; drafts[lower(ui.friend)] = ''; store.set('drafts', drafts);
+    grow(tb); preview();                              // 1.3.4: the preview and the box empty too (the chat is not redrawn any more)
     ui.gif = ui.emoji = false; ui.err = '';
     const f = ui.friend;
     if (liveOn(f)) {                                  // live chat: at once (and into MAL by the 30 s save)

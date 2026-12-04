@@ -1,5 +1,11 @@
-MAL DMs  (mal-dms.user.js, v1.3.3, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.4, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.4
+  - After you send, the preview above the toolbar empties and the text box shrinks again (1.3.3 left your last
+    message in the preview).
+  - The text box stays the same box when the chat is redrawn, so the GIF Picker's uploads always land in it
+    (update the MAL GIF Picker to 1.1.1 as well).
 
 NEW IN 1.3.3
   - The chat no longer jumps or shakes when you open it, every 20 s, or when you come back to the tab. It used to
