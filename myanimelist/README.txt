@@ -1,5 +1,13 @@
-MAL DMs  (mal-dms.user.js, v1.3.0, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.1, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.1
+  - The nya now plays in the tab you are using. The browser lets a tab make sound by itself only after you clicked in
+    it, and MAL loads a new page on every click, so a MAL tab in the background often could not play it (the message
+    arrived silently). Now, when the MAL tab may not play it, the tab you are in plays it (if you are in another app,
+    a visible browser tab does). Your own sound goes along if it is under 300 KB, otherwise those tabs play the Nya.
+  - For that the script also runs on other sites, where it ONLY listens for that ring: about 3 ms per page, nothing
+    added to the page, no requests. Tampermonkey asks once to allow it on all sites.
 
 NEW IN 1.3.0  (made like AniList DMs: its look, stickers, comfort features and live chat)
   - The AniList DMs look: dark navy, the name and time inside the bubbles, boxed toolbar buttons, a hint line under
