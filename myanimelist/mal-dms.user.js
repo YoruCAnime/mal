@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.2
+// @version      1.3.3
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -67,7 +67,7 @@
   }
   if (!ON_MAL) return;
   if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.2';                           // the same as @version above
+  const VERSION = '1.3.3';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -357,7 +357,7 @@
         if (o) { if (o.unread) { o.unread = false; } if (b.date.exact && !o.exact) { o.t = b.date.t; o.exact = true; } }
         saveBodies(); saveDb();
         const node = panel.querySelector('.mdm-msg[data-id="' + m.id + '"] .mdm-body');
-        if (node) { const stick = nearBottom(); node.innerHTML = b.html; node.classList.remove('mdm-wait'); if (stick) toBottom(); }
+        if (node && ui.open && ui.view === 'chat') renderChat();
         badge();
         if (isKeyMsg(m)) liveFindKey(m.who);
         if ((isKeyMsg(m) || isCopyMsg(m)) && ui.open && ui.view === 'chat' && ui.friend && lower(ui.friend) === lower(m.who)) renderChat();
@@ -1409,6 +1409,12 @@
 
   const nearBottom = () => { const b = panel.querySelector('.mdm-msgs'); return !b || b.scrollHeight - b.scrollTop - b.clientHeight < 80; };
   const toBottom = () => { const b = panel.querySelector('.mdm-msgs'); if (b) b.scrollTop = b.scrollHeight; };
+  // 1.3.3: steady chat. 'stuck' = you are at the newest messages; only YOUR scrolling changes it (wheel, keys, touch,
+  // the scroll bar), so pictures growing never leave the view half way up. Pictures keep their last size when the chat
+  // is drawn again, and the chat is not drawn again at all when nothing in it changed.
+  let stuck = true, userScrollAt = 0, lastChatHtml = '';
+  const imgSize = new Map();
+  const chatRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (stuck && !(ui.find && (ui.find.q || '').trim())) toBottom(); }) : null;
   const title0 = document.title;
   function badge() {
     const n = unreadTotal(); fab.querySelector('b').textContent = n ? (n > 99 ? '99+' : n) : '';
@@ -1519,7 +1525,8 @@
     const keep = panel.querySelector('.mdm-text'), had = keep && panel.dataset.f === k, val = had ? keep.value : (drafts[k] || ''), sel = had ? [keep.selectionStart, keep.selectionEnd] : null, focus = had && document.activeElement === keep;
     const fq = panel.querySelector('.mdm-findq'), fFocus = !!fq && document.activeElement === fq, fSel = fq ? [fq.selectionStart, fq.selectionEnd] : null;
     const pf = picker && picker.contains(document.activeElement) ? document.activeElement : null;
-    const msgsBox = panel.querySelector('.mdm-msgs'), stick = !had || nearBottom(), oldTop = msgsBox ? msgsBox.scrollTop : 0;
+    if (!had) stuck = true;
+    const msgsBox = panel.querySelector('.mdm-msgs'), stick = !had || stuck, oldTop = msgsBox ? msgsBox.scrollTop : 0;
     const lon = liveOn(f), lkey = !!liveKeyRaw(f), saving = new Set((store.get('lsave', {})[k] || []).map(x => x.id));
     let h = '<div class="mdm-head"><button class="mdm-hb" data-a="back" title="All chats">&#8249;</button>' + avHtml(f, true) + '<span class="mdm-title"><a href="/profile/' + encodeURIComponent(f) + '" target="_blank">' + esc(f) + '</a></span>'
       + '<button class="mdm-hb mdm-live' + (lon ? ' mdm-on' : '') + '" data-a="live" title="' + (lon ? 'Live chat is on: click to send through MAL only' : lkey ? 'Live chat is paused: click to turn it on again' : 'Live chat: messages arrive at once (both of you need MAL DMs 1.3.0)') + '">&#9889;</button>'
@@ -1571,7 +1578,41 @@
       + '<div class="mdm-hint">' + (lon ? '&#9889; Live: arrives at once · saved into MAL every 30 s' : lkey ? 'Live chat paused: your messages go through MAL (one per 30 s)'
         : (opts.enterSends ? 'Enter sends · Shift+Enter new line' : 'Ctrl+Enter sends') + ' · MAL: one message per 30 s') + '</div>'
       + '</div>';
-    panel.innerHTML = h; panel.dataset.f = k;
+    // build it off-screen; keep every message box that did not change (no picture loads or grows again)
+    const tpl = document.createElement('template'); tpl.innerHTML = h;
+    const nmsgs = tpl.content.querySelector('.mdm-msgs');
+    const kids = [...nmsgs.children].map(c => [c, c.outerHTML.replace(/ mdm-popin/g, '')]);
+    nmsgs.textContent = '';
+    const sd = document.createElement('div'); sd.appendChild(tpl.content.cloneNode(true));
+    const shell = sd.innerHTML + '|' + k;
+    const olds = new Map();
+    if (had && msgsBox) for (const c of msgsBox.children) if (c.__h && !olds.has(c.__h)) olds.set(c.__h, c);
+    const fresh = [];
+    const boxes = kids.map(([c, key]) => { const o = olds.get(key); if (o) { olds.delete(key); return o; } c.__h = key; fresh.push(c); return c; });
+    if (!ui.find) boxes.forEach(b => { const ms = b.querySelectorAll('mark.mdm-hit'); if (ms.length) { ms.forEach(m => m.replaceWith(m.textContent)); b.normalize(); } });   // search closed: its marks go
+    const sizeKeep = () => fresh.forEach(c => c.querySelectorAll('.mdm-body img').forEach(i => {   // its size from last time, until it has loaded
+      const z = imgSize.get(i.getAttribute('src'));
+      if (z && !i.complete) { i.style.width = z[0] + 'px'; i.style.height = z[1] + 'px'; }
+      const keep = () => { if (i.offsetWidth) imgSize.set(i.getAttribute('src'), [i.offsetWidth, i.offsetHeight]); };
+      if (i.complete) requestAnimationFrame(keep);
+      else i.addEventListener('load', () => { i.style.width = i.style.height = ''; keep(); }, { once: true });
+    }));
+    const watch = nb => { if (chatRO) { chatRO.disconnect(); nb.querySelectorAll('.mdm-msg, .mdm-sys, .mdm-older').forEach(x => chatRO.observe(x)); } };
+    if (had && msgsBox && shell === lastChatHtml) {   // the top and the bottom are the same: only the messages change
+      const cur = [...msgsBox.children];
+      if (boxes.length !== cur.length || boxes.some((c, n) => c !== cur[n])) {
+        msgsBox.replaceChildren(...boxes); sizeKeep();
+        if (stick && !finding) msgsBox.scrollTop = msgsBox.scrollHeight; else msgsBox.scrollTop = oldTop;
+        if (ui.find) findMark();
+        watch(msgsBox);
+      }
+      if (ui.emoji && picker) fitPicker();            // the box below may have grown (stickers in the preview)
+      list.slice().reverse().forEach(it => { if (it.m) loadBody(it.m); });
+      updateJump(); tick(); return;
+    }
+    lastChatHtml = shell;
+    tpl.content.querySelector('.mdm-msgs').replaceChildren(...boxes);
+    panel.replaceChildren(tpl.content); panel.dataset.f = k; sizeKeep();
     const tbox = panel.querySelector('.mdm-text'); tbox.value = val; grow(tbox); preview();
     if (sel) tbox.setSelectionRange(sel[0], sel[1]);
     if (ui.emoji) { if (!picker) picker = buildPicker(); panel.querySelector('.mdm-compose').appendChild(picker); fitPicker(); }
@@ -1584,7 +1625,7 @@
     else if (!fFocusNow && (focus || !had)) tbox.focus({ preventScroll: true });
     const nb = panel.querySelector('.mdm-msgs'); if (stick && !finding) nb.scrollTop = nb.scrollHeight; else nb.scrollTop = oldTop;
     if (ui.find) findMark();
-    panel.querySelectorAll('.mdm-body img').forEach(i => i.addEventListener('load', () => { if (stick && nearBottom()) toBottom(); }, { once: true }));
+    watch(nb);
     list.slice().reverse().forEach(it => { if (it.m) loadBody(it.m); });
     msgsOf(f).filter(m => (isCopyMsg(m) || isKeyMsg(m)) && bodies[m.id] == null).slice(-12).forEach(loadBody);   // hidden until read
     updateJump();
@@ -1598,6 +1639,7 @@
     const p = panel.querySelector('.mdm-prev'), box = panel.querySelector('.mdm-text'); if (!p || !box) return;
     const v = box.value;
     p.innerHTML = opts.preview && v.trim() && /[\[\(~*]|https?:/.test(v) ? bb2html(v) : '';
+    if (ui.emoji && picker) { fitPicker(); p.querySelectorAll('img').forEach(i => i.addEventListener('load', fitPicker, { once: true })); }   // 1.3.3: the picker keeps its top in view
   }
   function insert(box, before, after, keepSel) {
     const s = box.selectionStart, e = box.selectionEnd, v = box.value, mid = v.slice(s, e);
@@ -1622,6 +1664,7 @@
   function doSend() {
     const tb = panel.querySelector('.mdm-text'); if (!tb || !ui.friend) return;
     const text = tb.value.trim(); if (!text) return;
+    stuck = true;                                     // your own message: show the newest
     tb.value = ''; drafts[lower(ui.friend)] = ''; store.set('drafts', drafts);
     ui.gif = ui.emoji = false; ui.err = '';
     const f = ui.friend;
@@ -1685,8 +1728,8 @@
     else if (act === 'find') { ui.find = ui.find ? null : { q: '', i: 0, jump: false, focus: true }; }
     else if (act === 'fold' || act === 'fnew') { findStep(act === 'fold'); return; }
     else if (act === 'fclose') { ui.find = null; }
-    else if (act === 'jump') { toBottom(); updateJump(); [150, 600].forEach(ms => setTimeout(() => { toBottom(); updateJump(); }, ms)); return; }   // late pictures
-    else if (act === 'older') { const b = panel.querySelector('.mdm-msgs'), h0 = b.scrollHeight; ui.shown += OLDER_STEP; renderChat(); const nb = panel.querySelector('.mdm-msgs'); nb.scrollTop = nb.scrollHeight - h0; return; }
+    else if (act === 'jump') { stuck = true; toBottom(); updateJump(); return; }   // late pictures: the ResizeObserver keeps it there
+    else if (act === 'older') { const b = panel.querySelector('.mdm-msgs'), h0 = b.scrollHeight; stuck = false; ui.shown += OLDER_STEP; renderChat(); const nb = panel.querySelector('.mdm-msgs'); nb.scrollTop = nb.scrollHeight - h0; return; }
     else if (act === 'deeper') { if (ui.busy) return; ui.busy = true; render(); deeper(3).catch(x => { ui.err = x.message; }).then(() => { ui.busy = false; ui.shown += OLDER_STEP; render(); }); return; }
     else if (act === 'new') { const n = (panel.querySelector('.mdm-newname').value || '').trim().replace(/^@/, ''); if (!/^[\w-]{2,16}$/.test(n)) { ui.err = 'That does not look like a MAL name.'; return render(); } const ex = store.get('extra', []); if (!ex.some(x => lower(x) === lower(n))) { ex.push(n); store.set('extra', ex); } delete hidden[lower(n)]; store.set('hidden', hidden); ui.friend = (friends().find(x => lower(x.name) === lower(n)) || { name: n }).name; ui.view = 'chat'; ui.shown = SHOW_LAST; ui.err = ''; store.set('at', ui.friend); }
     else if (act === 'send') return doSend();
@@ -1754,7 +1797,17 @@
     const code = linkCode(txt); if (!code) return;
     e.preventDefault(); ownLine(t, code);
   });
-  panel.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('mdm-msgs')) updateJump(); }, true);
+  panel.addEventListener('scroll', e => {
+    if (!(e.target.classList && e.target.classList.contains('mdm-msgs'))) return;
+    if (Date.now() - userScrollAt < 1200) stuck = nearBottom();
+    updateJump();
+  }, true);
+  panel.addEventListener('load', e => { if (stuck && e.target.tagName === 'IMG' && e.target.closest('.mdm-msgs') && !(ui.find && (ui.find.q || '').trim())) toBottom(); }, true);
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(t => panel.addEventListener(t, e => {
+    if (t === 'keydown' && !/^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(e.key)) return;
+    if (t === 'keydown' && e.target.closest && e.target.closest('textarea, input')) return;
+    if (e.target.closest && e.target.closest('.mdm-msgs')) userScrollAt = Date.now();
+  }, { passive: true, capture: true }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { const lb = document.getElementById('mdm-lb'); if (lb) { lb.remove(); e.stopPropagation(); } } }, true);
   window.addEventListener('resize', () => fitPicker());
 

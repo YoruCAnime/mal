@@ -1,5 +1,12 @@
-MAL DMs  (mal-dms.user.js, v1.3.2, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.3, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.3
+  - The chat no longer jumps or shakes when you open it, every 20 s, or when you come back to the tab. It used to
+    draw the whole chat again each time, so every picture loaded again and the view slid up. Now only new or changed
+    messages are put in, pictures keep their size, and while you are at the newest message it stays in view as
+    pictures load. When you have scrolled up to read, new messages no longer move what you are reading.
+  - With the sticker picker open, its top (search and tabs) stays in view as stickers go into your message.
 
 NEW IN 1.3.2
   - The nya also plays for a live (⚡) message while you have that chat open, as in AniList DMs. Before, it stayed
