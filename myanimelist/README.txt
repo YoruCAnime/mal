@@ -1,5 +1,9 @@
-MAL DMs  (mal-dms.user.js, v1.3.1, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.2, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.2
+  - The nya also plays for a live (⚡) message while you have that chat open, as in AniList DMs. Before, it stayed
+    quiet while you were looking at the chat, so live chatting made no sound at all.
 
 NEW IN 1.3.1
   - The nya now plays in the tab you are using. The browser lets a tab make sound by itself only after you clicked in
