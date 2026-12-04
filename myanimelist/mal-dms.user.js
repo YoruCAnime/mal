@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.4
+// @version      1.3.5
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -67,7 +67,7 @@
   }
   if (!ON_MAL) return;
   if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.4';                           // the same as @version above
+  const VERSION = '1.3.5';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -265,7 +265,7 @@
     }
     for (const k of store.get('extra', [])) if (!by[lower(k)]) by[lower(k)] = { name: k, last: { id: 0, t: 0, prev: '' }, unread: 0 };
     for (const k of Object.keys(by)) {                // live messages count as the newest too
-      const f = by[k], lv = liveAll(f.name), top = lv[lv.length - 1];
+      const f = by[k], lv = liveShown(f.name), top = lv[lv.length - 1];
       f.lunread = liveUnread(f.name); f.unread += f.lunread;
       f.at = Math.max(f.last.t || 0, top ? top.tms : 0);
       if (top && top.tms > (f.last.t || 0)) f.live = top;
@@ -783,17 +783,23 @@
     for (const [key, rec] of Object.entries(data || {})) {
       if (!rec || typeof rec.c !== 'string' || typeof rec.v !== 'string') continue;
       const o = await liveOpen(k, key, rec);
-      if (o && typeof o.x === 'string') out.push({ id: key, tms: +rec.t || Date.now(), u: String(o.u || '?'), x: o.x, w: String(rec.w || '') });
+      if (o && typeof o.x === 'string') out.push({ id: key, tms: +rec.t || Date.now(), u: String(o.u || '?'), x: o.x, w: String(rec.w || ''), ed: o.ed ? 1 : 0, del: o.del ? 1 : 0 });
     }
     return out;
   }
   // every live message this browser has seen, per friend (kept after Firebase lets it go; MAL has the copy)
   const liveAll = f => store.get('la:' + lower(f), []);
+  const liveShown = f => liveAll(f).filter(m => !m.del);   // 1.3.5: a deleted one is kept (as a mark), never shown
+  let liveChanged = 0;                               // how many known live messages the last merge changed (edited / deleted)
   function liveMerge(f, list) {
     const cur = liveAll(f), by = new Map(cur.map(m => [m.id, m]));
-    let fresh = 0;
-    for (const m of list) if (!by.has(m.id)) { by.set(m.id, m); fresh++; }
-    if (fresh) store.set('la:' + lower(f), [...by.values()].sort((a, b) => a.tms - b.tms).slice(-500));
+    let fresh = 0; liveChanged = 0;
+    for (const m of list) {
+      const o = by.get(m.id);
+      if (!o) { by.set(m.id, m); fresh++; }
+      else if (o.x !== m.x || !!o.ed !== !!m.ed || !!o.del !== !!m.del) { by.set(m.id, Object.assign({}, o, { x: m.x, ed: m.ed, del: m.del })); liveChanged++; }
+    }
+    if (fresh || liveChanged) store.set('la:' + lower(f), [...by.values()].sort((a, b) => a.tms - b.tms).slice(-500));
     return fresh;
   }
   const liveSeenAt = f => store.get('lseen', {})[lower(f)] || 0;
@@ -801,10 +807,10 @@
     const lv = liveAll(f), top = lv.length ? lv[lv.length - 1].tms : 0, ls = store.get('lseen', {});
     if (top > (ls[lower(f)] || 0)) { ls[lower(f)] = top; store.set('lseen', ls); }
   }
-  function liveUnread(f) { const s = liveSeenAt(f); return liveAll(f).filter(m => lower(m.u) !== lower(me) && m.tms > s).length; }
+  function liveUnread(f) { const s = liveSeenAt(f); return liveShown(f).filter(m => lower(m.u) !== lower(me) && m.tms > s).length; }
   // sound, notification, flash: once per new live message, whichever MAL tab finds it
   function liveAnnounce(f) {
-    const theirs = liveAll(f).filter(m => lower(m.u) !== lower(me)), top = theirs.reduce((x, m) => Math.max(x, m.tms), 0);
+    const theirs = liveShown(f).filter(m => lower(m.u) !== lower(me)), top = theirs.reduce((x, m) => Math.max(x, m.tms), 0);
     if (!top) return;
     const heard = store.get('lheard', {}), prev = heard[lower(f)];
     if (prev !== undefined && top <= prev) return;
@@ -840,6 +846,36 @@
     const q = store.get('lsave', {}), kk = lower(f);
     (q[kk] = q[kk] || []).push({ id: j.name, x: text });   // saved into MAL by the 30 s queue
     store.set('lsave', q);
+  }
+  // 1.3.5: your own live message: change it (its time stays) or delete it, for both of you
+  const liveMine = l => { const a = store.get('fb', null); return !!(a && l && l.w && l.w === a.uid && lower(l.u) === lower(me)); };
+  async function liveChange(f, l, o) {
+    const k = await liveKeyOf(f);
+    if (!k) throw new Error('live chat is off for this chat');
+    const path = '/' + LP + '/' + k.room + '/m/' + l.id, cur = await fbReq(path);
+    const rec = cur.ok ? await cur.json() : null;
+    if (!rec) throw new Error('it is not in live chat any more');
+    const sealed = await liveSeal(k, o), a = await fbToken();
+    const r = await fbReq(path, 'PUT', Object.assign(sealed, { t: rec.t, w: a.uid }));
+    if (!r.ok) throw new Error('live chat refused it (' + r.status + ')');
+    liveOpened.set(l.id, { c: sealed.c, o });
+    liveMerge(f, [Object.assign({}, l, { x: o.x, ed: o.ed ? 1 : 0, del: o.del ? 1 : 0 })]);
+    const q = store.get('lsave', {}), kk = lower(f);           // not in MAL yet: the waiting copy follows
+    if (q[kk]) {
+      q[kk] = o.del ? q[kk].filter(it => it.id !== l.id) : q[kk].map(it => it.id === l.id ? { id: it.id, x: o.x } : it);
+      if (!q[kk].length) delete q[kk];
+      store.set('lsave', q);
+    }
+  }
+  async function liveEdit(f, l, text) {
+    if (!liveMine(l)) throw new Error('only the browser that sent it can change it');
+    if (!text.trim()) throw new Error('empty: use Delete instead');
+    if (text.length > LIVE_MAX) throw new Error('too long (' + LIVE_MAX.toLocaleString() + ' characters at most)');
+    await liveChange(f, l, { u: me, x: text, ed: 1 });
+  }
+  async function liveDelete(f, l) {
+    if (!liveMine(l)) throw new Error('only the browser that sent it can delete it');
+    await liveChange(f, l, { u: me, x: '', del: 1 });
   }
   // one MAL message per 30 s holds the live messages waiting to be saved (the MAL rule still counts)
   async function liveSaveNext() {
@@ -881,7 +917,7 @@
     const k = await liveKeyOf(f), a = store.get('fb', null);
     if (!k || !a) return;
     const sv = store.get('lsaved', {}), gone = {};
-    for (const m of liveAll(f)) if (m.w === a.uid && sv[m.id] && Date.now() - sv[m.id] > LIVE_KEEP) gone[m.id] = null;
+    for (const m of liveAll(f)) if (m.w === a.uid && !m.ed && !m.del && sv[m.id] && Date.now() - sv[m.id] > LIVE_KEEP) gone[m.id] = null;
     if (!Object.keys(gone).length) return;
     const r = await fbReq('/' + LP + '/' + k.room + '/m', 'PATCH', gone);
     if (r.ok) { for (const id in gone) delete sv[id]; store.set('lsaved', sv); }
@@ -955,7 +991,8 @@
     const changed = async () => {
       const fresh = liveMerge(f, await liveDecode(k, data));
       if (stream.es !== es) return;
-      if (fresh) { liveAnnounce(f); if (ui.open && ui.friend && lower(ui.friend) === lower(f)) renderChat(); else badge(); }
+      const ch = liveChanged;
+      if (fresh || ch) { if (fresh) liveAnnounce(f); if (ui.open && ui.friend && lower(ui.friend) === lower(f)) renderChat(); else badge(); }
     };
     const onPut = (ev, patch) => {
       stream.at = Date.now(); stream.tries = 0;
@@ -1266,6 +1303,12 @@
   .mdm-sp summary { cursor: pointer; opacity: .8; font-size: 12px; }
   .mdm-yt { position: relative; display: inline-block; } .mdm-yt span { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,.65); color: #fff; border-radius: 10px; padding: 5px 14px; font-size: 18px; }
   .mdm-meta { font-size: 10px; opacity: .45; margin: 1px 6px 0; display: flex; gap: 8px; }
+  .mdm-edit textarea { display: block; width: 100%; min-width: 220px; box-sizing: border-box; min-height: 60px; max-height: 40vh; resize: vertical; font: inherit; font-size: 13.5px;
+    background: #0b1622; color: #c8d2dc; border: 1px solid rgba(61,180,242,.5); border-radius: 6px; padding: 6px 8px; outline: none; }
+  .mdm-edbar, .mdm-confirm { display: flex; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 5px; font-size: 11.5px; }
+  .mdm-edbar span { flex: 1; opacity: .6; } .mdm-confirm span { flex: 1; }
+  .mdm-edbar .mdm-btn, .mdm-confirm .mdm-btn { padding: 3px 10px; font-size: 12px; }
+  #mdm .mdm-delbtn { background: #e85d75; } #mdm .mdm-delbtn:hover { background: #f07088; }
   .mdm-meta span { cursor: pointer; display: none; } .mdm-msg:hover .mdm-meta span { display: inline; } .mdm-meta span:hover { text-decoration: underline; }
   .mdm-compose { flex: none; padding: 6px 9px 9px; border-top: 1px solid rgba(255,255,255,.07); position: relative; }
   .mdm-tools { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 5px; }
@@ -1504,7 +1547,7 @@
 
   // MAL messages (by number) and live messages (by time) in one list
   function chatItems(f) {
-    const mal = msgsOf(f).filter(m => !isCopyMsg(m) || !copyCovered(m)), lv = liveAll(f), out = [];
+    const mal = msgsOf(f).filter(m => !isCopyMsg(m) || !copyCovered(m)), lv = liveShown(f), out = [];
     let i = 0, j = 0, lastT = 0;
     while (i < mal.length || j < lv.length) {
       const m = mal[i], l = lv[j], mt = m ? (m.t || lastT) : Infinity;
@@ -1549,11 +1592,12 @@
       if (dn && dn !== day) { day = dn; prevWho = ''; h += '<div class="mdm-day">' + esc(dn) + '</div>'; }
       const head = (who, mine, tm) => { const cont = prevWho === lower(who); prevWho = lower(who); return '<div class="mdm-mh">' + (mine || cont ? '' : '<b>' + esc(who) + '</b>') + '<span>' + tm + '</span></div>'; };
       const tail2 = '<div class="mdm-meta"><span data-a="quote">Reply</span><span data-a="copy">Copy</span></div></div>';
+      const tailL = l => '<div class="mdm-meta"><span data-a="quote">Reply</span><span data-a="copy">Copy</span>' + (liveMine(l) ? '<span data-a="edit">Edit</span><span data-a="del">Delete</span>' : '') + '</div></div>';
       if (it.l) {
         const l = it.l, mine = lower(l.u) === lower(me);
         h += '<div class="mdm-msg mdm-livemsg' + (mine ? ' mdm-me' : '') + pc + '" data-id="' + esc(it.id) + '"><div class="mdm-b">'
-          + head(mine ? me : f, mine, '<i class="mdm-lt" title="Live message' + (mine ? (saving.has(l.id) ? ': goes into MAL with the next 30 s save' : ': saved in MAL') : '') + '">&#9889;</i>' + clock(l.tms) + (mine && saving.has(l.id) ? ' · saving to MAL…' : ''))
-          + '<div class="mdm-body">' + bb2html(l.x) + '</div></div>' + tail2;
+          + head(mine ? me : f, mine, '<i class="mdm-lt" title="Live message' + (mine ? (saving.has(l.id) ? ': goes into MAL with the next 30 s save' : ': saved in MAL') : '') + '">&#9889;</i>' + clock(l.tms) + (l.ed ? ' · edited' : '') + (mine && saving.has(l.id) ? ' · saving to MAL…' : ''))
+          + '<div class="mdm-body">' + bb2html(l.x) + '</div></div>' + tailL(l);
         return;
       }
       const m = it.m;
@@ -1679,6 +1723,40 @@
     queue(f, text);
   }
 
+  // 1.3.5: edit / delete your own live message (in the bubble, as in AniList DMs)
+  function startEdit(mEl, l) {
+    if (mEl.querySelector('.mdm-edit')) { mEl.querySelector('.mdm-edtext').focus(); return; }
+    const body = mEl.querySelector('.mdm-body'), f = ui.friend;
+    const box = el('div'); box.className = 'mdm-edit';
+    box.innerHTML = '<textarea class="mdm-edtext"></textarea><div class="mdm-edbar"><span>Ctrl+Enter saves · Esc cancels</span><button class="mdm-btn mdm-soft" data-a="ecancel">Cancel</button><button class="mdm-btn" data-a="esave">Save</button></div>';
+    const ta = box.querySelector('textarea'), save = box.querySelector('[data-a="esave"]');
+    ta.value = l.x;
+    body.style.display = 'none'; body.after(box);
+    ta.style.height = Math.min(ta.scrollHeight + 6, 220) + 'px';
+    ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length);
+    mEl._done = () => { box.remove(); body.style.display = ''; mEl._done = mEl._save = null; const tb = panel.querySelector('.mdm-text'); if (tb) tb.focus({ preventScroll: true }); };
+    mEl._save = async () => {
+      if (save.disabled) return;
+      if (ta.value === l.x) return mEl._done();
+      save.disabled = true; save.textContent = 'Saving…';
+      try { await liveEdit(f, l, ta.value); mEl._done(); renderChat(); }
+      catch (e) { save.disabled = false; save.textContent = 'Save'; ui.err = 'Edit: ' + (e.message || e) + '.'; renderChat(); }
+    };
+  }
+  function askDelete(mEl, l) {
+    if (mEl.querySelector('.mdm-confirm')) return;
+    const f = ui.friend, inMal = !(store.get('lsave', {})[lower(f)] || []).some(it => it.id === l.id);
+    const c = el('div'); c.className = 'mdm-confirm';
+    c.innerHTML = '<span>' + (inMal ? 'Delete it for both of you? (MAL keeps its saved copy on its own pages)' : 'Delete it for both of you?') + '</span><button class="mdm-btn mdm-soft" data-a="dno">No</button><button class="mdm-btn mdm-delbtn" data-a="dyes">Delete</button>';
+    mEl.querySelector('.mdm-b').append(c);
+    mEl._del = async () => {
+      const b = c.querySelector('[data-a="dyes"]'); if (b.disabled) return;
+      b.disabled = true; b.textContent = 'Deleting…';
+      try { await liveDelete(f, l); renderChat(); }
+      catch (e) { b.disabled = false; b.textContent = 'Delete'; c.firstChild.textContent = 'Delete failed: ' + (e.message || e) + ' '; }
+    };
+  }
+
   // ---- clicks and keys ------------------------------------------------------------
   fab.addEventListener('click', () => { ui.open = !ui.open; store.set('open', ui.open); render(); if (ui.open) sync(false); });
   function lightbox(src) {
@@ -1739,6 +1817,16 @@
     else if (act === 'emoji') { ui.emoji = !ui.emoji; ui.gif = false; }
     else if (act === 'eye') { opts.preview = !opts.preview; store.set('opts', opts); }
     else if (act === 'unqueue') { const k = lower(ui.friend); if (ui.sending) return; const txt = pending[k]; delete pending[k]; store.set('pending', pending); render(); const b2 = panel.querySelector('.mdm-text'); if (b2 && txt) { b2.value = b2.value ? txt + '\n\n' + b2.value : txt; onType(b2); } return; }
+    else if (act === 'edit' || act === 'del') {
+      const mEl = a.closest('.mdm-msg'), l = liveAll(ui.friend).find(x => 'L' + x.id === mEl.dataset.id);
+      if (!l || !liveMine(l)) return;
+      if (act === 'edit') startEdit(mEl, l); else askDelete(mEl, l);
+      return;
+    }
+    else if (act === 'esave') { const mEl = a.closest('.mdm-msg'); if (mEl && mEl._save) mEl._save(); return; }
+    else if (act === 'ecancel') { const mEl = a.closest('.mdm-msg'); if (mEl && mEl._done) mEl._done(); return; }
+    else if (act === 'dno') { const c = a.closest('.mdm-confirm'); if (c) c.remove(); return; }
+    else if (act === 'dyes') { const mEl = a.closest('.mdm-msg'); if (mEl && mEl._del) mEl._del(); return; }
     else if (act === 'quote' || act === 'copy') {
       const mEl = a.closest('.mdm-msg'), id = mEl.dataset.id;
       let who;
@@ -1786,6 +1874,12 @@
       e.stopPropagation(); return;
     }
     if (t.classList.contains('mdm-newname') && e.key === 'Enter') { panel.querySelector('[data-a="new"]').click(); return; }
+    if (t.classList.contains('mdm-edtext')) {
+      const mEl = t.closest('.mdm-msg');
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (mEl && mEl._save) mEl._save(); }
+      else if (e.key === 'Escape') { e.preventDefault(); if (mEl && mEl._done) mEl._done(); }
+      e.stopPropagation(); return;
+    }
     if (e.key === 'Escape') { if (ui.gif || ui.emoji) { ui.gif = ui.emoji = false; render(); } else if (ui.find) { ui.find = null; render(); } e.stopPropagation(); return; }
     if (!t.classList.contains('mdm-text')) return;
     if (e.key === 'Enter' && (e.ctrlKey || (opts.enterSends && !e.shiftKey))) { e.preventDefault(); doSend(); }

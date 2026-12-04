@@ -1,5 +1,12 @@
-MAL DMs  (mal-dms.user.js, v1.3.4, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.5, 2026-12-04)
 ===============================================
+
+NEW IN 1.3.5
+  - Edit and Delete under your own live (⚡) messages (point at the message), as in AniList DMs. They change for both
+    of you at once. Edit: the text goes into a box in the bubble (Ctrl+Enter saves, Esc cancels) and the message says
+    "edited". Delete asks first. A message not yet saved into MAL never goes there once deleted, and the copy waiting
+    for MAL gets your edit. Only on live messages sent from this browser: MAL itself cannot edit or take back a normal
+    private message (one that was already saved in MAL stays there on MAL's own pages).
 
 NEW IN 1.3.4
   - After you send, the preview above the toolbar empties and the text box shrinks again (1.3.3 left your last
