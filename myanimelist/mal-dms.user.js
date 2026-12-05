@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.6
+// @version      1.3.7
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -15,6 +15,7 @@
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
 // @connect      tenor.com
+// @connect      raw.githubusercontent.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -67,7 +68,7 @@
   }
   if (!ON_MAL) return;
   if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.6';                           // the same as @version above
+  const VERSION = '1.3.7';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -396,12 +397,35 @@
       .trim();
   }
   const okUrl = u => /^https?:\/\//i.test(u) ? u : '';
+  const VID_RE = /\.(mp4|webm|m4v)(\?[^\s]*)?$/i;
+  // A video that will not play from its link (GitHub hands uploaded files over as a plain "file", not as a video, which
+  // some browsers refuse to play) is fetched whole and played from that copy, labelled as the video it is.
+  const vidCopy = new Map();   // link -> the copy, so a chat drawn again does not fetch it twice
+  function vidBytes(url) {
+    return fetch(url, { credentials: 'omit' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+      .catch(() => new Promise((res, rej) => GM_xmlhttpRequest({ method: 'GET', url, responseType: 'arraybuffer', anonymous: true, timeout: 120000,
+        onload: r => r.status >= 200 && r.status < 300 && r.response ? res(r.response) : rej(new Error('HTTP ' + r.status)), onerror: () => rej(new Error('no answer')), ontimeout: () => rej(new Error('too slow')) })));
+  }
+  function rescueVideo(v) {
+    if (v._rescued) return;
+    const url = v.dataset.src || v.getAttribute('src') || '';
+    if (!/^https?:\/\//i.test(url)) return;
+    v._rescued = true;
+    if (!vidCopy.has(url)) vidCopy.set(url, vidBytes(url).then(buf => URL.createObjectURL(new Blob([buf], { type: /\.webm(\?|#|$)/i.test(url) ? 'video/webm' : 'video/mp4' }))));
+    vidCopy.get(url).then(copy => { v.dataset.src = url; v.src = copy; v.load(); })
+      .catch(() => { vidCopy.delete(url); const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'video (open)'; v.replaceWith(a); });
+  }
+  document.addEventListener('error', e => { const v = e.target; if (v && v.tagName === 'VIDEO' && v.classList.contains('mdm-vid')) rescueVideo(v); }, true);
   function bb2html(src) {
     let h = esc(toBB(src));
     const pair = (tag, a, b) => { h = h.replace(new RegExp('\\[' + tag + '\\]([\\s\\S]*?)\\[\\/' + tag + '\\]', 'gi'), a + '$1' + b); };
     h = h.replace(/\[code\]([\s\S]*?)\[\/code\]/gi, (m, c) => '<pre>' + c.replace(/\[/g, '&#91;') + '</pre>');
     h = h.replace(/\[img[^\]]*\]\s*([^\[\s]+)\s*\[\/img\]/gi, (m, u) => okUrl(u) ? '<img src="' + u + '" loading="lazy">' : m);
     h = h.replace(/\[yt\]([\w-]{11})\[\/yt\]/gi, '<a class="mdm-yt" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=$1"><img src="https://i.ytimg.com/vi/$1/mqdefault.jpg"><span>&#9654;</span></a>');
+    // a link to a video file (webm(link) from AniList, an upload from the GIF Picker) plays right in the chat
+    const vid = u => '<video class="mdm-vid" src="' + u + '" controls preload="metadata" playsinline></video>';
+    h = h.replace(/\[url=([^\]\s]+)\]([\s\S]*?)\[\/url\]/gi, (m, u, t) => okUrl(u) && VID_RE.test(u) ? vid(u) : m);
+    h = h.replace(/\[url\]([^\[\s]+)\[\/url\]/gi, (m, u) => okUrl(u) && VID_RE.test(u) ? vid(u) : m);
     h = h.replace(/\[url=([^\]\s]+)\]([\s\S]*?)\[\/url\]/gi, (m, u, t) => okUrl(u) ? '<a target="_blank" rel="noopener" href="' + u + '">' + t + '</a>' : t);
     h = h.replace(/\[url\]([^\[\s]+)\[\/url\]/gi, (m, u) => okUrl(u) ? '<a target="_blank" rel="noopener" href="' + u + '">' + u + '</a>' : u);
     pair('b', '<b>', '</b>'); pair('i', '<i>', '</i>'); pair('u', '<u>', '</u>'); pair('s', '<s>', '</s>');
@@ -1301,6 +1325,7 @@
   .mdm-body .spoiler_content { background: rgba(0,0,0,.2); border-radius: 6px; padding: 2px 6px; }
   .mdm-body input[type=button] { background: #12141a; color: #e6e8ee; border: 1px solid #555d6e; border-radius: 6px; padding: 2px 9px; cursor: pointer; font: inherit; font-size: 12px; }
   .mdm-sp summary { cursor: pointer; opacity: .8; font-size: 12px; }
+  .mdm-vid { display: block; max-width: 100%; max-height: 300px; border-radius: 8px; background: #000; margin: 2px 0; }
   .mdm-yt { position: relative; display: inline-block; } .mdm-yt span { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,.65); color: #fff; border-radius: 10px; padding: 5px 14px; font-size: 18px; }
   .mdm-meta { font-size: 10px; opacity: .45; margin: 1px 6px 0; display: flex; gap: 8px; }
   .mdm-edit textarea { display: block; width: 100%; min-width: 220px; box-sizing: border-box; min-height: 60px; max-height: 40vh; resize: vertical; font: inherit; font-size: 13.5px;

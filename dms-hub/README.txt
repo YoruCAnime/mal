@@ -1,5 +1,9 @@
-DMs Hub  (dms-hub.user.js, v1.0.0, 2026-12-04)
+DMs Hub  (dms-hub.user.js, v1.0.1, 2026-12-05)
 ==============================================
+
+NEW IN 1.0.1
+  - A video link plays right in the chat instead of being a link called "video", also when the browser refuses the
+    link itself (GitHub uploads). Sent via AniList it stays a video there.
 
 All your live (⚡) chats of AniList DMs and MAL DMs in one place, on both sites. A round button with "HUB" sits
 bottom LEFT on anilist.co and myanimelist.net (AniList DMs and MAL DMs keep their own buttons bottom right).

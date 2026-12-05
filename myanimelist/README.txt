@@ -1,5 +1,10 @@
-MAL DMs  (mal-dms.user.js, v1.3.6, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.7, 2026-12-05)
 ===============================================
+
+NEW IN 1.3.7
+  - A video link (an upload from the GIF Picker, webm(link) from AniList) plays right in the chat instead of being a
+    link called "video". If the browser refuses the link (GitHub hands uploads over as a plain file), the chat
+    fetches the video itself and plays that copy.
 
 NEW IN 1.3.6
   - Search in a chat (Ctrl+F): in a short chat the first letter you typed (or a word you pasted) marked nothing until
@@ -111,7 +116,7 @@ WRITING
   - Toolbar: B, I, S, Spoiler, Link, Img, YT, Centre, Quote, GIF (the MAL GIF & Picture Picker's search + upload,
     or a plain Tenor search without it), stickers + emojis, eye = live preview on / off. Ctrl+B / Ctrl+I.
   - AniList codes work: img(link) / img220(link), youtube(link), ~!spoiler!~, ~~~centre~~~, [text](link),
-    **bold**, ~~strike~~, webm(link) (MAL has no video player: it becomes a link). They are turned into MAL's
+    **bold**, ~~strike~~, webm(link) (MAL has no video player: it is saved as a link, and the chat plays it). They are turned into MAL's
     own codes when the message is sent.
   - Pasting a picture / GIF link or a YouTube link makes it a picture / player by itself.
   - Hover a message: Reply (quotes it; select words first to quote only those), Copy.
