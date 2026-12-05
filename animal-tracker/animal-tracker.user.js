@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniMal Tracker
 // @namespace    https://github.com/YoruCAnime/mal
-// @version      2.0.0
+// @version      2.0.1
 // @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). MyAnimeList is the main list, AniList follows. Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
 // @author       YoruC
 // @homepageURL  https://github.com/YoruCAnime/mal
@@ -84,7 +84,7 @@
    *    entry, so a chapter / episode another tool already saved is skipped.
    * ==================================================================== */
 
-  const VERSION = '2.0.0';
+  const VERSION = '2.0.1';
   const TAG = 'albs1';
 
   /* ------------------------------------------------------------------ */
@@ -380,8 +380,9 @@
       re: type === 'anime' ? 'is_rewatching' : 'is_rereading', prog: type === 'anime' ? 'num_watched_episodes' : 'num_read_chapters',
       times: type === 'anime' ? 'num_watched_times' : 'num_read_times'
     };
-    const eid = fields.find(x => x[0] === 'entry_id');
-    f.onList = !(/\/ownlist\/\w+\/add/.test(fin) || (eid && eid[1] === '0') || (!fin && />\s*Add (Anime|Manga)\s*</.test(html)));
+    // On the list or not: a series that is not on it is sent on to .../add. (The form's entry_id is 0 either way.)
+    // Without a final address, the Delete button tells: only an entry that exists has one.
+    f.onList = fin ? !/\/ownlist\/\w+\/add/.test(fin) : /delete_submit/.test(html);
     f.entry = malEntry(f);
     return f;
   }
@@ -409,6 +410,11 @@
     if (r.status === 0 || r.status >= 500) throw err('down', 'MyAnimeList is not answering (' + r.status + ')');
     if (bodyText(r).indexOf('Successfully') < 0) {
       if (malOut(r)) { malSigned = false; throw err('token', MAL_SIGNIN); }
+      // no "Successfully" in the answer: look at the entry itself before calling it a failure
+      const now = (await malLoad(kind, id)).entry;
+      const okP = vars.progress == null || (now && now.progress === Math.max(0, Math.floor(vars.progress)));
+      const okS = !vars.status || (now && (now.status === vars.status || (vars.status === 'REPEATING' && now.status === 'COMPLETED')));
+      if (now && okP && okS) return now;
       throw err('api', 'MyAnimeList did not accept the update');
     }
     f.onList = true;
