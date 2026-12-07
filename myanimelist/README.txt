@@ -1,5 +1,15 @@
-MAL DMs  (mal-dms.user.js, v1.3.6, 2026-12-04)
+MAL DMs  (mal-dms.user.js, v1.3.7, 2026-12-07)
 ===============================================
+
+NEW IN 1.3.7
+  - Live messages are never saved into MAL twice. With two or more MAL tabs open, one tab could cancel the
+    "I am saving" mark of the tab that was saving, so another tab saved the same messages again. And when MAL did not
+    confirm a save, the next try now looks at your sent messages first and skips what is already there.
+  - No double messages in the chat: a copy that was posted twice shows once, a copy that has to show is not shown
+    again beside its own live bubbles, and the same live message sent twice within a few seconds shows once.
+  - A copy of live messages that arrived while the chat was open is read at once (it could stay hidden until you
+    opened the chat again).
+  - Two copies of MAL DMs on one page (for example installed twice) never run together: the second stays off.
 
 NEW IN 1.3.6
   - Search in a chat (Ctrl+F): in a short chat the first letter you typed (or a word you pasted) marked nothing until

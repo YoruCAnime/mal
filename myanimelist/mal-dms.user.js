@@ -2,7 +2,7 @@
 // @name         MAL DMs
 // @namespace    yoruc.mal.dms
 // @author       YoruC
-// @version      1.3.6
+// @version      1.3.7
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @downloadURL  https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js
 // @description  Your MyAnimeList private messages as chats: one conversation per friend, a chat button bottom right, a red number for new ones, live chat between two plugins, stickers (Waguri, Doro, Spice and Wolf, SNAFU, Yui), GIF search, pictures, spoilers, links, YouTube, live preview. AniList codes (img( ), youtube( ), ~! !~) are turned into MAL's own.
@@ -66,8 +66,11 @@
     });
   }
   if (!ON_MAL) return;
-  if (document.getElementById('mdm-fab')) return;
-  const VERSION = '1.3.6';                           // the same as @version above
+  // 1.3.7: one copy per page (a second install runs in its own sandbox and cannot see the first one's variables;
+  // the page itself carries the mark)
+  if (document.getElementById('mdm-fab') || document.documentElement.hasAttribute('data-mdm-run')) return;
+  document.documentElement.setAttribute('data-mdm-run', '1');
+  const VERSION = '1.3.7';                           // the same as @version above
   const RAW = 'https://raw.githubusercontent.com/YoruCAnime/mal/main/myanimelist/mal-dms.user.js';
 
   // ---- settings ---------------------------------------------------------------
@@ -415,6 +418,9 @@
   // ---- sending: through MAL's own send form (in a hidden frame), one message per 30 s ----
   const myQueue = new Set();                        // chats whose waiting message was typed in THIS tab
   const TAB = Math.random().toString(36).slice(2);
+  // 1.3.7: only the tab holding the send lock lets it go. Before, a second MAL tab that found the lock taken cleared it
+  // on its way out, so a third try started while the first was still sending: the same live messages went into MAL twice
+  const unlock = () => { if ((store.get('sendLock', null) || {}).tab === TAB) store.set('sendLock', null); };
   const lastSend = () => store.get('lastSend', 0);
   const waitLeft = () => Math.max(0, lastSend() + COOLDOWN - Date.now());
   function sendUrl(friend) {
@@ -489,7 +495,7 @@
       ui.err = (err ? err.message : 'MAL did not confirm the message.') + ' Your text is back in the box.';
       if (err && /30 seconds|one PM/i.test(err.message)) store.set('lastSend', Date.now());
     }
-    ui.sending = false; store.set('sendLock', null);
+    ui.sending = false; unlock();
     render(); toBottom();
   }
   function queue(friend, text) {
@@ -789,7 +795,15 @@
   }
   // every live message this browser has seen, per friend (kept after Firebase lets it go; MAL has the copy)
   const liveAll = f => store.get('la:' + lower(f), []);
-  const liveShown = f => liveAll(f).filter(m => !m.del);   // 1.3.5: a deleted one is kept (as a mark), never shown
+  // 1.3.5: a deleted one is kept (as a mark), never shown. 1.3.7: the same text by the same person within 5 s shows once
+  const liveShown = f => {
+    const out = [];
+    for (const m of liveAll(f)) {
+      if (m.del) continue;
+      if (!out.slice(-4).some(o => o.u === m.u && o.x === m.x && Math.abs(o.tms - m.tms) < 5000)) out.push(m);
+    }
+    return out;
+  };
   let liveChanged = 0;                               // how many known live messages the last merge changed (edited / deleted)
   function liveMerge(f, list) {
     const cur = liveAll(f), by = new Map(cur.map(m => [m.id, m]));
@@ -888,11 +902,18 @@
       store.set('sendLock', { tab: TAB, at: Date.now() });
       await sleep(250);
       if ((store.get('sendLock', {}) || {}).tab !== TAB || waitLeft()) return;
-      const items = (store.get('lsave', {})[k] || []).slice(), part = [];
+      const name = (friends().find(x => lower(x.name) === k) || { name: k }).name;
+      // 1.3.7: never twice into MAL. The last try was not confirmed: look at the sent messages again first; messages that
+      // one of your copies in MAL already holds are only marked as saved
+      if (store.get('lsaveTry', 0)) { try { await readPage(true, 0); } catch (e) {} }
+      for (const m of msgsOf(name).filter(m => m.mine && isCopyMsg(m)).slice(-8)) if (bodies[m.id] == null) { try { await loadBody(m); } catch (e) {} }
+      const have = copiedIds(name), all = (store.get('lsave', {})[k] || []).slice();
+      const already = all.filter(it => have.has(it.id));
+      if (already.length) markSaved(k, already.map(it => it.id));
+      const items = all.filter(it => !have.has(it.id)), part = [];
       let len = 0;
       for (const it of items) { if (part.length && len + it.x.length > SAVE_CHUNK) break; part.push(it); len += it.x.length + 2; }
-      if (!part.length) return;
-      const name = (friends().find(x => lower(x.name) === k) || { name: k }).name;
+      if (!part.length) { store.del('lsaveTry'); return; }
       const text = part.map(it => toBB(it.x)).join('\n\n') + '\n\n' + 'dmsk:' + part.map(it => it.id).join(',');
       const before = Math.max(0, ...msgsOf(name).filter(m => m.mine).map(m => m.id));
       let res = 'unsure', err = null;
@@ -901,16 +922,28 @@
       try { await readPage(true, 0); arrived = msgsOf(name).some(m => m.mine && m.id > before && isCopyMsg(m)); } catch (e) {}
       store.set('lastSend', Date.now());              // tried: the next try waits 30 s too
       if (arrived || (res === 'ok' && !err)) {
-        const done = new Set(part.map(it => it.id)), q = store.get('lsave', {});
-        q[k] = (q[k] || []).filter(it => !done.has(it.id)); if (!q[k].length) delete q[k];
-        store.set('lsave', q);
-        const sv = store.get('lsaved', {}); for (const id of done) sv[id] = Date.now(); store.set('lsaved', sv);
+        markSaved(k, part.map(it => it.id)); store.del('lsaveTry');
         if (/^Saving live/.test(ui.err)) ui.err = '';
-      } else ui.err = 'Saving live messages into MAL: ' + (err ? err.message.replace(/\.$/, '') : 'MAL did not confirm it') + '. Tried again in 30 s.';
+      } else {
+        store.set('lsaveTry', Date.now());           // it may have gone through anyway: the next try checks MAL first
+        ui.err = 'Saving live messages into MAL: ' + (err ? err.message.replace(/\.$/, '') : 'MAL did not confirm it') + '. Tried again in 30 s.';
+      }
     } finally {
-      ui.sending = false; store.set('sendLock', null);
+      ui.sending = false; unlock();
       if (ui.open) render();
     }
+  }
+  function markSaved(k, ids) {
+    const done = new Set(ids), q = store.get('lsave', {});
+    q[k] = (q[k] || []).filter(it => !done.has(it.id)); if (!q[k].length) delete q[k];
+    store.set('lsave', q);
+    const sv = store.get('lsaved', {}); for (const id of done) sv[id] = sv[id] || Date.now(); store.set('lsaved', sv);
+  }
+  // the live messages your own copies in MAL already hold (from their dmsk: line)
+  function copiedIds(f) {
+    const s = new Set();
+    for (const m of msgsOf(f)) if (m.mine && isCopyMsg(m)) for (const id of copyIds(m)) s.add(id);
+    return s;
   }
   // your own live messages leave Firebase a day after MAL has its copy
   async function liveCleanup(f) {
@@ -966,7 +999,7 @@
         const q = store.get('lkeysend', {}); if (q[k] === raw) delete q[k]; store.set('lkeysend', q);
       } else ui.err = 'Turning on live chat: ' + (err ? err.message.replace(/\.$/, '') : 'MAL did not confirm the key message') + '. Tried again in 30 s.';
       return true;
-    } finally { ui.sending = false; store.set('sendLock', null); if (ui.open) render(); }
+    } finally { ui.sending = false; unlock(); if (ui.open) render(); }
   }
   function liveToggle(f) {
     if (!liveKeyRaw(f)) return liveStart(f);
@@ -1025,13 +1058,16 @@
     if (stream.f !== lower(f) || (!stream.wait && (!stream.es || stream.es.readyState === 2 || Date.now() - stream.at > 75e3))) liveStream(f);
   }
   // a MAL copy of live messages: hidden when every message in it is already shown as a live bubble
+  function copyIds(m) {
+    const b = bodies[m.id], x = b != null ? SAVE_RE.exec(b.replace(/<[^>]+>/g, '')) : null;
+    return x ? x[1].split(',').filter(Boolean) : [];
+  }
   function copyCovered(m) {
-    const b = bodies[m.id];
-    if (b == null) return true;                      // not read yet: hidden until we know (it is loaded right away)
-    const x = SAVE_RE.exec(b.replace(/<[^>]+>/g, ''));
-    if (!x) return false;
+    if (bodies[m.id] == null) return true;           // not read yet: hidden until we know (it is loaded right away)
+    const ids = copyIds(m);
+    if (!ids.length) return false;
     const have = new Set(liveAll(m.who).map(l => l.id));
-    return x[1].split(',').every(id => have.has(id));
+    return ids.every(id => have.has(id));
   }
 
   // ---- update check (1.3.0) -----------------------------------------------------------
@@ -1547,7 +1583,18 @@
 
   // MAL messages (by number) and live messages (by time) in one list
   function chatItems(f) {
-    const mal = msgsOf(f).filter(m => !isCopyMsg(m) || !copyCovered(m)), lv = liveShown(f), out = [];
+    // 1.3.7: no message twice. A copy that holds only messages an earlier copy holds (posted twice) is left out, and when
+    // a copy has to show (some of its live messages are not known here), its live messages are not shown beside it
+    const inCopy = new Set();
+    const mal = msgsOf(f).filter(m => {
+      if (!isCopyMsg(m)) return true;
+      if (copyCovered(m)) return false;
+      const ids = copyIds(m);
+      if (ids.length && ids.every(id => inCopy.has(id))) return false;
+      ids.forEach(id => inCopy.add(id));
+      return true;
+    });
+    const lv = liveShown(f).filter(l => !inCopy.has(l.id)), out = [];
     let i = 0, j = 0, lastT = 0;
     while (i < mal.length || j < lv.length) {
       const m = mal[i], l = lv[j], mt = m ? (m.t || lastT) : Infinity;
@@ -1653,6 +1700,7 @@
       if (ui.find) findMark();                         // 1.3.6: a search that shows the same messages still marks its hits
       if (ui.emoji && picker) fitPicker();            // the box below may have grown (stickers in the preview)
       list.slice().reverse().forEach(it => { if (it.m) loadBody(it.m); });
+      msgsOf(f).filter(m => (isCopyMsg(m) || isKeyMsg(m)) && bodies[m.id] == null).slice(-12).forEach(loadBody);   // 1.3.7: also here (a copy that came in while the chat was open stayed hidden)
       updateJump(); tick(); return;
     }
     lastChatHtml = shell;
