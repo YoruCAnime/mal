@@ -1,5 +1,10 @@
-MAL GIF & Picture Picker  (mal-gif-picker.user.js, v1.1.1, 2026-12-04)
+MAL GIF & Picture Picker  (mal-gif-picker.user.js, v1.2.0, 2026-12-10)
 ======================================================================
+
+NEW IN 1.2.0
+  - Long strips: manhwa / webtoon pages (at least twice as tall as wide) are added at a smaller width by
+    themselves (350 px, 300 px for very long ones), so they do not fill the whole post. The new "Long strips"
+    choice next to Size sets it: Auto, Same as Size, or 200 - 600 px. Other pictures and GIFs are not changed.
 
 NEW IN 1.1.1
   - In MAL DMs: an upload (or a GIF) always goes into the chat's text box, even when the chat was redrawn while the
@@ -25,6 +30,7 @@ IN THE PICKER
   - Tap one = its code goes into your text:  [img]link[/img]   /   [yt]video id[/yt]
   - Size: Original, or a width (150 ... 800 px, Custom). A width is written as [img=WIDTHxHEIGHT], the form MAL's
     own picture button writes; the height follows the picture's shape.
+  - Long strips: the width for manhwa / webtoon strips (Auto, Same as Size, or 200 - 600 px).
   - Spoiler, Centre, Pick several (side by side or under each other), Keep open after adding.
   - Upload (arrow button): your own GIF / picture / video goes into YOUR public GitHub repo and its link is added.
     First time: the picker asks for the repo and a token once (the same kind as in the AniList picker; Tampermonkey
