@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AniMal Tracker
 // @namespace    https://github.com/YoruCAnime/mal
-// @version      2.0.1
-// @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). MyAnimeList is the main list, AniList follows. Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
+// @version      2.1.0
+// @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). AniList is the main list, MyAnimeList follows (a switch turns that round). Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
 // @author       YoruC
 // @homepageURL  https://github.com/YoruCAnime/mal
 // @updateURL    https://raw.githubusercontent.com/YoruCAnime/mal/main/animal-tracker/animal-tracker.user.js
@@ -10,6 +10,8 @@
 // @match        https://atsu.moe/*
 // @match        https://hiperdex.com/*
 // @match        https://comix.to/*
+// @match        https://comix.li/*
+// @include      /^https?:\/\/([a-z0-9-]+\.)*comix\.[a-z]{2,6}\//
 // @match        https://mangadex.org/*
 // @match        *://reanime.cz/*
 // @match        *://*.reanime.cz/*
@@ -84,7 +86,7 @@
    *    entry, so a chapter / episode another tool already saved is skipped.
    * ==================================================================== */
 
-  const VERSION = '2.0.1';
+  const VERSION = '2.1.0';
   const TAG = 'albs1';
 
   /* ------------------------------------------------------------------ */
@@ -104,7 +106,7 @@
 
   const ATSU = location.hostname === 'atsu.moe';
   const HIPER = /(^|\.)hiperdex\.com$/.test(location.hostname);
-  const COMIX = location.hostname === 'comix.to';
+  const COMIX = /(^|\.)comix\.[a-z]{2,6}$/.test(location.hostname);      // comix.to moved to comix.li (2026-12)
   const MDX = location.hostname === 'mangadex.org';
   const REANIME = /(^|\.)reanime\.(cz|to)$/.test(location.hostname);
   const API = 'https://graphql.anilist.co';
@@ -114,8 +116,9 @@
     manga: 85,       // % of a chapter read before AniList is updated
     anime: 80,       // % of an episode watched before AniList is updated
     auto: true,      // update by itself at that point
-    mal: true,       // MyAnimeList is updated, and is the MAIN list (pill, question, panel go by it)
-    al: true,        // AniList is updated too (the main list when MyAnimeList is off or the series is not on it)
+    al: true,        // AniList is updated, and is the MAIN list (pill, question, panel go by it)
+    mal: true,       // MyAnimeList is updated too: it follows after every save on the main list
+    malfirst: false, // MyAnimeList as the main list instead, AniList following
     putback: true,   // an update made before that point (by MAL-Sync or anything else) is put back. Only the
                      // number / status is changed back; activity posts are never deleted
     standby: false,  // old way: show nothing while MAL-Sync's own tracking bar is on the page
@@ -432,8 +435,8 @@
   /*  The two lists                                                      */
   /* ------------------------------------------------------------------ */
   // A series is always found through AniList (its public data gives title, cover, totals and the MyAnimeList id).
-  // The MAIN list decides everything on screen: MyAnimeList when it is switched on and the series has a MyAnimeList
-  // id, else AniList. The other one, when switched on, just follows after every save (never lowered).
+  // The MAIN list decides everything on screen: AniList, unless "MyAnimeList is the main list" is on (or AniList is
+  // off) and the series has a MyAnimeList id. The other one, when switched on, follows after every save (never lowered).
   const malIdOf = c => +(c.malId || (c.series && c.series.mal) || (c.media && c.media.idMal) || 0);
   async function mediaOf(c) {
     if (!c.media) c.media = (await pub(Q_MEDIA_PUBLIC, { id: c.alId, type: W(c).type })).Media;
@@ -452,8 +455,10 @@
     async remove(c) { await malRemove(c.kind, malIdOf(c)); }
   };
   const byKey = k => (k === 'mal' ? ML : AL);
-  const mainList = c => (cfg.mal && c && malIdOf(c) ? ML : AL);
-  const secondList = c => (mainList(c) === ML ? (cfg.al ? AL : null) : (cfg.mal && malIdOf(c) ? ML : null));
+  const malOk = c => !!(cfg.mal && c && malIdOf(c));
+  const malMain = () => !!(cfg.mal && (cfg.malfirst || !cfg.al));    // MyAnimeList leads when asked to, or when it is the only list
+  const mainList = c => (malMain() && malOk(c) ? ML : AL);
+  const secondList = c => (mainList(c) === ML ? (cfg.al ? AL : null) : (malOk(c) ? ML : null));
   const alUsed = () => cfg.al || !cfg.mal;
   // every "AniList" on screen reads "MAL" while MyAnimeList is the main list for that series
   const nm = (t, c) => (mainList(c || cur) === ML ? String(t).replace(/AniList/g, 'MAL') : t);
@@ -1029,11 +1034,37 @@
   const GRACE = DEV.grace || 12000, VERIFY_AFTER = DEV.verify || 45000;
   // when your AniList entry is looked at for an early update: 13 s, 30 s and 60 s after opening, then every 2 min
   const GUARD = DEV.guard || [13000, 17000, 30000];
+
+  // A look-up that fails because a list or the site is slow, down or asks to slow down is tried again (4 times,
+  // 8 s, 16 s, 24 s, 32 s apart) instead of leaving the chapter untracked. What you read meanwhile still counts:
+  // the share read is kept and the save goes out as soon as the entry is known.
+  function loadLater(c, e) {
+    if (c !== cur || ['net', 'down', 'rate', 'atsu', 'site'].indexOf(e.code) < 0) return false;
+    c.tries = (c.tries || 0) + 1;
+    if (c.tries > 4) return false;
+    setState(c, 'load', e.message + ' - trying again');
+    setTimeout(() => {
+      if (c !== cur || c.media) return;
+      const go = c.series ? matchAndLoad(c) : site.load(c).then(info => { if (c !== cur) return; Object.assign(c, info); return matchAndLoad(c); });
+      go.catch(x => { if (c === cur && !loadLater(c, x)) setState(c, 'err', x.message); });
+    }, DEV.retry || Math.min(60000, (e.wait ? e.wait * 1000 : 8000) * c.tries));
+    return true;
+  }
+
+  // Leaving a chapter / episode (the next one opens, or the page closes) that was read far enough but whose save
+  // has not gone out yet: it is kept and sent with the next look at the saved items.
+  function leave(c) {
+    if (!c || c.overview || c.synced || c.autoTried || c.busy || !c.alId || c.state === 'off') return;
+    if (!(c.peak * 100 + 1e-9 >= cfg[c.kind]) || !(numOf(c) >= 1)) return;
+    if (c.media && c.entry !== undefined && needsAsk(c)) return;       // the question was never answered
+    addPending(c);
+    setTimeout(() => flushPending(false), 2500);
+  }
   const msAlive = () => !!document.querySelector('#malSyncProgress, #flash-div-top .flash .Yes, #flashinfo-div .flash .undoButton');
 
   function takeOver(c) {
     c.ms = 'ours';
-    if (c.series && !c.alId && !c.matching && c.state === 'load') matchAndLoad(c).catch(e => setState(c, 'err', e.message));
+    if (c.series && !c.alId && !c.matching && c.state === 'load') matchAndLoad(c).catch(e => { if (!loadLater(c, e)) setState(c, 'err', e.message); });
     render();
   }
 
@@ -1043,7 +1074,7 @@
       const r = await resolveId(c.series, c.kind, c.number || 0);
       if (!r.id || c !== cur) return;
       const probe = Object.assign({}, c, { alId: r.id, media: null });
-      if (cfg.mal && !malIdOf(probe)) await mediaOf(probe);
+      if (malMain() && !malIdOf(probe)) await mediaOf(probe);
       const d = await mainList(probe).read(probe);
       if (c !== cur || c.ms !== 'theirs') return;
       probe.media = d.media; probe.entry = d.entry;
@@ -1070,7 +1101,7 @@
       if (my !== seq) return;
       Object.assign(c, info);
       if (c.ms === 'ours') return matchAndLoad(c);
-    }).catch(e => { if (my === seq) setState(c, 'err', e.message); });
+    }).catch(e => { if (my === seq && !loadLater(c, e)) setState(c, 'err', e.message); });
   }
 
   async function matchAndLoad(c) {
@@ -1085,7 +1116,7 @@
   }
 
   async function loadEntry(c) {
-    if (cfg.mal && !malIdOf(c)) await mediaOf(c);              // the MyAnimeList id comes with AniList's public data
+    if (malMain() && !malIdOf(c)) await mediaOf(c);            // the MyAnimeList id comes with AniList's public data
     const L = mainList(c);
     try {
       const r = await L.read(c);
@@ -1338,14 +1369,14 @@
   let flushing = false;
   async function flushPending(byHand) {
     const list = pendingList();
-    if (flushing || !list.length || ((cfg.mal ? malSigned : signed) === false && !byHand)) return;
+    if (flushing || !list.length || ((malMain() ? malSigned : signed) === false && !byHand)) return;
     flushing = true;
     let ok = 0, stop = '';
     for (const p of list.slice(0, 8)) {
       try {
         const kind = p.kind || 'manga';
         const fake = { kind, number: p.n, alId: p.al, malId: p.mal || 0, media: null, entry: null };
-        if (cfg.mal && !malIdOf(fake)) await mediaOf(fake);
+        if (malMain() && !malIdOf(fake)) await mediaOf(fake);
         const L = mainList(fake);
         const d = await L.read(fake);
         fake.media = d.media; fake.entry = d.entry;
@@ -1396,7 +1427,7 @@
       if (r.off) return;
       if (r.none) return toast('<b>' + esc(s.title) + '</b><br>No match found - not added to Planning.');
       const ctx = { kind: 'manga', alId: r.id, series: s, media: null };
-      if (cfg.mal && !malIdOf(ctx)) await mediaOf(ctx);
+      if (malMain() && !malIdOf(ctx)) await mediaOf(ctx);
       const L = mainList(ctx);
       const d = await L.read(ctx);
       if (d.entry) return;                                      // already on the list: left alone
@@ -1698,8 +1729,9 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
     h += '<h3>Settings</h3>';
     h += slider('manga', 'Manga: update at', 'read');
     h += slider('anime', 'Anime: update at', 'watched');
-    h += sw('mal', 'Update MyAnimeList (the main list)');
-    h += sw('al', 'Update Ani\u2060List too');
+    h += sw('al', 'Update Ani\u2060List');
+    h += sw('mal', 'Update MyAnimeList');
+    h += sw('malfirst', 'MyAnimeList is the main list');
     h += sw('auto', 'Update AniList by itself');
     h += sw('putback', 'Put back updates made before that point');
     h += sw('standby', 'Stand by while MAL-Sync is tracking');
@@ -1780,7 +1812,7 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
   }
 
   function connectView() {
-    const L = cur && cur.alId ? mainList(cur) : (cfg.mal ? ML : AL);
+    const L = cur && cur.alId ? mainList(cur) : (malMain() ? ML : AL);
     if (L !== ML) return alView();
     let h = '<div class="head"><div class="grow"><div class="t1">MyAnimeList account</div><div class="muted">Normally there is nothing to set up.</div></div>' +
       '<button class="x" data-act="close">×</button></div>';
@@ -1817,7 +1849,7 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
   function recheck() {
     signed = null; csrf = ''; sv('session', null); sv('viewer', null); sv('tokenBad', false);
     const done = () => { if (sheetOpen) renderSheet(); };
-    if (view !== 'connectal' && (cur && cur.alId ? mainList(cur) : (cfg.mal ? ML : AL)) === ML) {
+    if (view !== 'connectal' && (cur && cur.alId ? mainList(cur) : (malMain() ? ML : AL)) === ML) {
       malSigned = null;
       // any edit form answers "signed in or not"; nothing is changed by reading it
       (cur && cur.alId ? loadEntry(cur) : malLoad('manga', 2)).then(() => { done(); flushPending(true); }, e => { if (e.code !== 'token') toast(esc(e.message)); done(); });
@@ -1891,7 +1923,7 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
     if (!k) return;
     if (k === 'manga' || k === 'anime') cfg[k] = +t.value; else cfg[k] = !!t.checked;
     saveCfg();
-    if ((k === 'mal' || k === 'al') && cur && cur.alId) {       // another main list: look the series up there
+    if ((k === 'mal' || k === 'al' || k === 'malfirst') && cur && cur.alId) {       // another main list: look the series up there
       Object.assign(cur, { entry: undefined, base: undefined, synced: false });
       loadEntry(cur).then(() => { if (sheetOpen) renderSheet(); }, () => {});
     }
@@ -1923,7 +1955,7 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
 
   let lastPath = '';
   function tick() {
-    if (document.hidden && !(cur && cur.kind === 'anime')) return;
+    if (document.hidden && !cur && !site.here()) return;      // hidden and nothing open: nothing to do
     if (ATSU && location.pathname !== lastPath) {
       lastPath = location.pathname;
       const m = /^\/manga\/([^/]+)\/?$/.exec(lastPath);
@@ -1931,8 +1963,8 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
       if (m && cfg.plan) ovOpen(decodeURIComponent(m[1]));
     }
     const p = site.here() || (site.overview ? site.overview() : null);
-    if (!p) { if (cur) { cur = null; seq++; render(); } return; }
-    if (!cur || cur.key !== p.key) openItem(p);
+    if (!p) { if (cur) { leave(cur); cur = null; seq++; render(); } return; }
+    if (!cur || cur.key !== p.key) { leave(cur); openItem(p); }
     const c = cur;
     if (c.overview) {
       // a series page: only the button. It hides when MAL-Sync has its own panel there.
@@ -1994,6 +2026,7 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
     }, true);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) flushPending(false); });
+  window.addEventListener('pagehide', () => leave(cur));
   window.addEventListener('online', () => flushPending(false));
   setInterval(() => { if (!document.hidden) flushPending(false); }, 2 * 60000);
   setTimeout(() => flushPending(false), 3000);
