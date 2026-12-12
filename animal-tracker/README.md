@@ -10,14 +10,14 @@ anime. No extension and no API key: it uses the sign-ins your browser already ha
 
 | Site | What | Counts at |
 |---|---|---|
-| atsu.moe, comix.to, hiperdex.com, mangadex.org | manga chapters | 85% of the chapter read |
+| atsu.moe, comix (comix.to / comix.li), hiperdex.com, mangadex.org | manga chapters | 85% of the chapter read |
 | anikototv, reanime | anime episodes | 80% of the episode watched |
 
 ## What it does
 
-- **MyAnimeList is the main list.** A small pill in the bottom-left corner shows where your list is and where it
-  is going ("MAL 110→112"). AniList follows after every save and is never lowered. A series without a MyAnimeList
-  page uses AniList as its main list.
+- **AniList is the main list.** A small pill in the bottom-left corner shows where your list is and where it
+  is going ("AniList 110→112"). MyAnimeList follows after every save and is never lowered. A switch in the
+  panel makes MyAnimeList the main list instead.
 - **One save at the right moment.** Status and chapter / episode go up together when you pass the update point.
   Everything else on your entry (score, dates, tags, notes) is left as it is.
 - **Asks before a series starts.** For a series that is Planning, Paused, Dropped or not on your list you get a
@@ -27,6 +27,7 @@ anime. No extension and no API key: it uses the sign-ins your browser already ha
 - **Add to list** from series pages on hiperdex (a button next to Favorite) and comix (the pill).
 - **Plan to Read on atsu** becomes Planning on your list.
 - **Nothing is lost** when a list is down or you are signed out: the chapter / episode is kept and sent later.
+- **Works with auto scrolling:** chapters keep counting in a background tab and across automatic chapter changes.
 
 ## Sign-in
 
