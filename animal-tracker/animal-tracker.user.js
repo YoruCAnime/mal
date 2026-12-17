@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniMal Tracker
 // @namespace    https://github.com/YoruCAnime/mal
-// @version      2.2.0
+// @version      2.2.1
 // @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). AniList is the main list, MyAnimeList follows (a switch turns that round). Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
 // @author       YoruC
 // @homepageURL  https://github.com/YoruCAnime/mal
@@ -89,7 +89,7 @@
    *    entry, so a chapter / episode another tool already saved is skipped.
    * ==================================================================== */
 
-  const VERSION = '2.2.0';
+  const VERSION = '2.2.1';
   const TAG = 'albs1';
 
   /* ------------------------------------------------------------------ */
@@ -610,6 +610,28 @@
 
   let video = null;        // {t, d, at}: the player's last report
 
+  // Watch-together rooms: opening or reloading a room can drop the player near the end of the episode, so there the
+  // position alone does not count. The seconds really played are added up (kept over a reload of the tab) and at least
+  // ROOM_PLAYED of the episode is needed.
+  const ROOM_PLAYED = 0.5;
+  let played = null;       // {key, s, saved}
+  function playedOf(key) {
+    if (!played || played.key !== key) {
+      let s = 0;
+      try { const o = JSON.parse(sessionStorage.getItem(TAG + '-played') || '{}'); if (o.key === key) s = +o.s || 0; } catch (x) { /* start at 0 */ }
+      played = { key, s, saved: s };
+    }
+    return played;
+  }
+  function countPlayed(was) {
+    if (!cur || !cur.room || !was || was.at < cur.openedAt + 2500 || was.d !== video.d) return;
+    const dt = video.t - was.t;
+    if (!(dt > 0) || dt > 30 || dt > (video.at - was.at) / 1000 * 2.1 + 1.5) return;       // a jump, not playing
+    const p = playedOf(cur.key);
+    p.s += dt;
+    if (p.s - p.saved >= 5) { p.saved = p.s; try { sessionStorage.setItem(TAG + '-played', JSON.stringify({ key: p.key, s: p.s })); } catch (x) { /* only for a reload */ } }
+  }
+
   function onPlayerMessage(e) {
     let o = e.data;
     if (typeof o === 'string') {
@@ -621,7 +643,7 @@
       if (!x || typeof x !== 'object') continue;
       const d = +x.duration;
       const t = x.time != null ? +x.time : x.position != null ? +x.position : x.currentTime != null ? +x.currentTime : NaN;
-      if (d >= 30 && t >= 0 && t <= d + 5) { video = { t, d, at: Date.now() }; return; }
+      if (d >= 30 && t >= 0 && t <= d + 5) { const was = video; video = { t, d, at: Date.now() }; countPlayed(was); return; }
     }
   }
 
@@ -685,7 +707,9 @@
     },
     measure(c) {
       if (!video || video.at < c.openedAt + 2500) return 0;     // a report from the episode before
-      return clamp(video.t / video.d);
+      const at = clamp(video.t / video.d);
+      if (c.room && at * 100 >= cfg.anime && playedOf(c.key).s < video.d * ROOM_PLAYED) return Math.max(0, (cfg.anime - 1) / 100);
+      return at;
     }
   };
 
