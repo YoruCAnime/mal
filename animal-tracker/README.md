@@ -11,7 +11,7 @@ anime. No extension and no API key: it uses the sign-ins your browser already ha
 | Site | What | Counts at |
 |---|---|---|
 | atsu.moe, comix (comix.to / comix.li), hiperdex.com, mangadex.org | manga chapters | 85% of the chapter read |
-| anikototv, reanime | anime episodes | 80% of the episode watched |
+| anikototv (also its Watch2Gether rooms), reanime | anime episodes | 80% of the episode watched |
 
 ## What it does
 
