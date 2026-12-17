@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniMal Tracker
 // @namespace    https://github.com/YoruCAnime/mal
-// @version      2.1.0
+// @version      2.2.0
 // @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). AniList is the main list, MyAnimeList follows (a switch turns that round). Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
 // @author       YoruC
 // @homepageURL  https://github.com/YoruCAnime/mal
@@ -60,6 +60,9 @@
    *    duration} or {event:"PLAY_TIMING", data:{position, duration}}). The
    *    same messages are read here; inside megaplay.buzz frames this script
    *    also reports the <video> itself, in case a server sends none.
+   *  - Watch-together room /watch2gether/<room> (checked 2026-12-17): no #watch-main. .w2g-room-shell[data-anime-id]
+   *    is the same anime id, #w2g-meta-ep the playing episode (it changes without a page load), and
+   *    /ajax/episode/list/<anime id> gives the episodes with their data-mal. Same player frame.
    *
    *  hiperdex.com (manga, added 2026-11-15)
    *  - A React app. Series /manga/<slug>, chapter /manga/<slug>/<number>.
@@ -86,7 +89,7 @@
    *    entry, so a chapter / episode another tool already saved is skipped.
    * ==================================================================== */
 
-  const VERSION = '2.1.0';
+  const VERSION = '2.2.0';
   const TAG = 'albs1';
 
   /* ------------------------------------------------------------------ */
@@ -622,10 +625,34 @@
     }
   }
 
+  // the MyAnimeList id of an episode, from the site's own episode list (a room page does not carry it)
+  const kotoLists = {};
+  async function kotoMal(animeId, num) {
+    let eps = kotoLists[animeId];
+    if (!eps) {
+      const r = await fetch('/ajax/episode/list/' + encodeURIComponent(animeId), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!r.ok) throw err('site', 'anikoto answered ' + r.status);
+      const doc = new DOMParser().parseFromString(String((await r.json()).result || ''), 'text/html');
+      eps = {};
+      for (const a of doc.querySelectorAll('a[data-num]')) eps[parseFloat(a.getAttribute('data-num'))] = +a.getAttribute('data-mal') || 0;
+      if (!Object.keys(eps).length) throw err('site', 'anikoto gave no episode list');
+      kotoLists[animeId] = eps;
+    }
+    return eps[num] || 0;
+  }
+
   const kotoSite = {
+    room() {
+      const sh = document.querySelector('.w2g-room-shell[data-anime-id]');
+      if (!sh) return null;
+      const id = sh.getAttribute('data-anime-id') || '';
+      const m = document.getElementById('w2g-meta-ep');
+      const num = ((m && m.textContent) || '').trim() || (sh.getAttribute('data-ep-num') || '').trim();
+      return id && num ? { kind: 'anime', room: true, animeId: id, mal: 0, numRaw: num, key: 'room/' + id + '/' + num } : null;
+    },
     here() {
       const main = document.getElementById('watch-main');
-      if (!main) return null;
+      if (!main) return /^\/watch2gether\//.test(location.pathname) ? this.room() : null;
       const a = document.querySelector('#w-episodes a.active');
       if (!a) return null;
       const id = main.getAttribute('data-id') || location.pathname.split('/')[2] || '';
@@ -636,6 +663,17 @@
     async load(p) {
       const num = parseFloat(p.numRaw);
       if (!isFinite(num)) throw err('site', 'This episode has no number (' + (p.numRaw || '?') + ')');
+      if (p.room) {
+        let mal = 0;
+        try { mal = await kotoMal(p.animeId, num); } catch (e) { if ((p.tries || 0) < 2) throw e.code ? e : err('site', 'anikoto did not answer'); }
+        const name = ((document.querySelector('.room-info .room .name') || {}).textContent || '').trim();
+        if (!mal && !name) throw err('site', 'This room does not say what it plays');
+        // the same key as on the normal episode page, so a match or an answer given there counts here too
+        return {
+          number: num, label: 'Episode ' + fmtNum(num), pages: 0,
+          series: { id: p.animeId + ':' + mal, key: 'koto:' + p.animeId + ':' + mal, title: name, en: name, other: [], al: 0, mal, medium: 'Anime' }
+        };
+      }
       const h = document.querySelector('#w-info h1.title') || document.querySelector('h1.title');
       const en = h ? h.textContent.trim() : document.title.replace(/^Watch\s+/i, '').replace(/\s+Anime Online.*$/i, '');
       const jp = (h && h.getAttribute('data-jp')) || '';
