@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniMal Tracker
 // @namespace    https://github.com/YoruCAnime/mal
-// @version      2.2.1
+// @version      2.2.2
 // @description  Keeps MyAnimeList and AniList up to date from atsu.moe, comix.to, hiperdex.com and mangadex.org (manga, at 85% of a chapter) and anikototv and reanime (anime, at 80% of an episode). AniList is the main list, MyAnimeList follows (a switch turns that round). Asks before a series starts, has a small panel for status, progress, score, match fixing and undo, and runs alongside MAL-Sync.
 // @author       YoruC
 // @homepageURL  https://github.com/YoruCAnime/mal
@@ -89,7 +89,7 @@
    *    entry, so a chapter / episode another tool already saved is skipped.
    * ==================================================================== */
 
-  const VERSION = '2.2.1';
+  const VERSION = '2.2.2';
   const TAG = 'albs1';
 
   /* ------------------------------------------------------------------ */
@@ -2038,11 +2038,15 @@ input[type=range]{width:100%;accent-color:#3db4f2;margin:6px 0 2px}
     }
     const settled = c.synced || c.state === 'off' || (c.ms === 'theirs' && (c.verified || !cfg.verify));
     const v = settled ? c.pct : site.measure(c);
-    if (Math.abs(v - c.pct) > 0.004 || v > c.peak) {
+    // the bar keeps the furthest spot, except in a watch-together room before the update point: a reload there starts
+    // the player near the end for a moment, so the bar shows where the video is now
+    const follow = !!c.room && !settled && c.peak * 100 + 1e-9 < cfg[c.kind];
+    if (Math.abs(v - c.pct) > 0.004 || v > c.peak || (follow && v !== c.peak)) {
       c.pct = v;
-      const grew = Math.round(Math.max(c.peak, v) * 100) !== Math.round(c.peak * 100);
-      c.peak = Math.max(c.peak, v);
-      if (grew) render();
+      const next = follow ? v : Math.max(c.peak, v);
+      const moved = Math.round(next * 100) !== Math.round(c.peak * 100);
+      c.peak = next;
+      if (moved) render();
     }
     const now = Date.now(), reached = c.peak * 100 + 1e-9 >= cfg[c.kind];
     if (cfg.standby && !c.acted && c.ms !== 'theirs' && msAlive()) { c.ms = 'theirs'; render(); }
